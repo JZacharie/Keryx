@@ -1,0 +1,17 @@
+# BMAD workflow templates, sprint docs, agent skills (non-code boilerplate)
+.agent/
+_bmad/
+_bmad-output/
+
+# LanceDB / repowise caches
+.repowise/
+**/*.pkl
+**/*.txn
+**/*.manifest
+**/*.lance
+
+# Local data caches and build artifacts
+shared_data/
+target/
+
+
