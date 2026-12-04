@@ -1,4 +1,4 @@
-FROM pytorch/pytorch:2.3.1-cuda12.1-cudnn8-runtime
+FROM pytorch/pytorch:2.4.1-cuda12.1-cudnn9-runtime
 
 COPY --from=mwader/static-ffmpeg:7.0 /ffmpeg /usr/local/bin/
 COPY --from=mwader/static-ffmpeg:7.0 /ffprobe /usr/local/bin/
