@@ -46,7 +46,16 @@ pub struct ContainerManager {
 
 impl ContainerManager {
     pub fn new(network: impl Into<String>) -> anyhow::Result<Self> {
-        let docker = Docker::connect_with_local_defaults()?;
+        let docker = match Docker::connect_with_local_defaults() {
+            Ok(client) => client,
+            Err(err) => {
+                tracing::warn!(
+                    "Docker local socket unavailable ({}); falling back to HTTP defaults",
+                    err
+                );
+                Docker::connect_with_http_defaults()?
+            }
+        };
         Ok(Self {
             docker,
             gpu_mutex: Arc::new(Mutex::new(())),

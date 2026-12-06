@@ -74,21 +74,7 @@ async fn main() -> anyhow::Result<()> {
         container_manager,
     };
 
-    let router = Router::new()
-        .nest_service("/", ServeDir::new("static"))
-        .route("/health", get(interfaces::http::health::health_check))
-        .nest(
-            "/api",
-            Router::new()
-                .route("/secure-ping", get(interfaces::http::health::health_check))
-                .route("/jobs", post(create_job_handler))
-                .route("/jobs/:job_id", get(get_job_handler))
-                .layer(from_fn_with_state(
-                    state.jwt_verifier.clone(),
-                    auth_middleware,
-                )),
-        )
-        .with_state(state);
+    let router = build_router(state);
 
     let port = std::env::var("PORT")
         .unwrap_or_else(|_| "3000".to_string())
@@ -206,4 +192,183 @@ fn set_cors_headers(headers: &mut axum::http::HeaderMap, origin: &Option<String>
         header::ACCESS_CONTROL_MAX_AGE,
         HeaderValue::from_static("86400"),
     );
+}
+
+fn build_router(state: AppState) -> Router {
+    Router::new()
+        .nest_service("/", ServeDir::new("static"))
+        .route("/health", get(interfaces::http::health::health_check))
+        .nest(
+            "/api",
+            Router::new()
+                .route("/secure-ping", get(interfaces::http::health::health_check))
+                .route("/jobs", post(create_job_handler))
+                .route("/jobs/:job_id", get(get_job_handler))
+                .layer(from_fn_with_state(
+                    state.jwt_verifier.clone(),
+                    auth_middleware,
+                )),
+        )
+        .with_state(state)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::application::use_cases::create_job::CreateJobInput;
+    use crate::domain::entities::job::{Job, JobStatus};
+    use async_trait::async_trait;
+    use axum::body::Body;
+    use axum::http::Request;
+    use http_body_util::BodyExt;
+    use std::collections::HashMap;
+    use tokio::sync::RwLock;
+    use tower::ServiceExt;
+
+    struct InMemoryJobRepository {
+        jobs: RwLock<HashMap<String, Job>>,
+    }
+
+    impl InMemoryJobRepository {
+        fn new() -> Self {
+            Self {
+                jobs: RwLock::new(HashMap::new()),
+            }
+        }
+    }
+
+    #[async_trait]
+    impl JobRepository for InMemoryJobRepository {
+        async fn save(&self, job: &Job) -> anyhow::Result<()> {
+            self.jobs.write().await.insert(job.id.clone(), job.clone());
+            Ok(())
+        }
+
+        async fn get_by_id(&self, job_id: &str) -> anyhow::Result<Option<Job>> {
+            Ok(self.jobs.read().await.get(job_id).cloned())
+        }
+
+        async fn exists(&self, job_id: &str) -> anyhow::Result<bool> {
+            Ok(self.jobs.read().await.contains_key(job_id))
+        }
+    }
+
+    fn test_app_state(repo: Arc<dyn JobRepository>) -> AppState {
+        let public_key_pem = include_str!("../test_public_key.pem");
+        let jwt_verifier = Arc::new(JwtVerifier::new(public_key_pem).expect("valid test key"));
+        let container_manager =
+            Arc::new(ContainerManager::new("keryx_test_net").expect("container manager"));
+        AppState {
+            jwt_verifier,
+            job_repository: repo,
+            container_manager,
+        }
+    }
+
+    #[tokio::test]
+    async fn health_endpoint_returns_ok() {
+        let app = build_router(test_app_state(Arc::new(InMemoryJobRepository::new())));
+
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .uri("/health")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["status"], "ok");
+        assert_eq!(json["service"], "keryx-orchestrator");
+    }
+
+    #[tokio::test]
+    async fn secure_ping_rejects_missing_and_invalid_tokens() {
+        let app = build_router(test_app_state(Arc::new(InMemoryJobRepository::new())));
+
+        let missing_auth = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/secure-ping")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(missing_auth.status(), StatusCode::UNAUTHORIZED);
+
+        let invalid_auth = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/secure-ping")
+                    .header(header::AUTHORIZATION, "Bearer invalid-token")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(invalid_auth.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn get_job_returns_404_when_missing_and_200_when_present() {
+        let repo = Arc::new(InMemoryJobRepository::new());
+        repo.save(&Job {
+            id: "job-123".to_string(),
+            status: JobStatus::Completed,
+        })
+        .await
+        .unwrap();
+
+        std::env::set_var("API_KEY", "test-api-key-123");
+        let app = build_router(test_app_state(repo));
+
+        let not_found = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/jobs/non-existent")
+                    .header(header::AUTHORIZATION, "Bearer test-api-key-123")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(not_found.status(), StatusCode::NOT_FOUND);
+
+        let found = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/jobs/job-123")
+                    .header(header::AUTHORIZATION, "Bearer test-api-key-123")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(found.status(), StatusCode::OK);
+        let body = found.into_body().collect().await.unwrap().to_bytes();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["id"], "job-123");
+        assert_eq!(json["status"], "Completed");
+    }
+
+    #[test]
+    fn create_job_input_accepts_readme_and_native_aliases() {
+        let readme_payload =
+            r#"{"video_url":"https://youtube.com/watch?v=abc","target_langs":["fr","es"]}"#;
+        let parsed: CreateJobInput = serde_json::from_str(readme_payload).unwrap();
+        assert_eq!(parsed.media_url, "https://youtube.com/watch?v=abc");
+        assert_eq!(parsed.language, serde_json::json!(["fr", "es"]));
+
+        let native_payload = r#"{"media_url":"https://youtube.com/watch?v=xyz","language":"fr"}"#;
+        let parsed_native: CreateJobInput = serde_json::from_str(native_payload).unwrap();
+        assert_eq!(parsed_native.media_url, "https://youtube.com/watch?v=xyz");
+        assert_eq!(parsed_native.language, serde_json::json!("fr"));
+    }
 }
