@@ -1,4 +1,4 @@
-fastapi==0.165.2
+fastapi==0.168.1
 uvicorn==0.27.1
 diffusers==0.43.0
 transformers==5.26.0
