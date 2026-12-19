@@ -10,10 +10,8 @@ ENV HF_HOME=/app/huggingface
 
 WORKDIR /app
 
-# 1. Fix Ubuntu mirrors and install system dependencies
-RUN sed -i 's/archive.ubuntu.com/mirrors.kernel.org/g' /etc/apt/sources.list && \
-    sed -i 's/security.ubuntu.com/mirrors.kernel.org/g' /etc/apt/sources.list && \
-    apt-get update && apt-get install -y --no-install-recommends \
+# 1. Install system dependencies
+RUN apt-get update && apt-get install -y --no-install-recommends \
     libgl1 \
     libglib2.0-0 \
     ffmpeg \
