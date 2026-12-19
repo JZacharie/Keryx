@@ -4,9 +4,7 @@ COPY --from=mwader/static-ffmpeg:7.0 /ffmpeg /usr/local/bin/
 COPY --from=mwader/static-ffmpeg:7.0 /ffprobe /usr/local/bin/
 
 ENV DEBIAN_FRONTEND=noninteractive
-RUN sed -i 's/archive.ubuntu.com/mirrors.kernel.org/g' /etc/apt/sources.list && \
-    sed -i 's/security.ubuntu.com/mirrors.kernel.org/g' /etc/apt/sources.list && \
-    apt-get update && apt-get install -y --no-install-recommends \
+RUN apt-get update && apt-get install -y --no-install-recommends \
     libgl1 libglib2.0-0 \
     && rm -rf /var/lib/apt/lists/*
 
