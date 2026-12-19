@@ -9,7 +9,7 @@ python-multipart==0.0.37
 boto3
 aioboto3==13.4.0
 pydantic==2.14.4
-huggingface-hub==2.5.0
+huggingface-hub==2.8.0
 moviepy==1.0.3
 numpy<3
 requests==2.34.2
