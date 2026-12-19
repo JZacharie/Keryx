@@ -1,6 +1,6 @@
 fastapi==0.168.3
 uvicorn==0.30.6
-python-multipart==0.0.34
+python-multipart==0.0.37
 pytest
 httpx==0.29.0
 aioboto3==13.4.0
