@@ -5,4 +5,4 @@ aioboto3==13.4.0
 httpx==0.29.0
 openai-whisper==20240930
 deep-translator==1.11.4
-tqdm==4.66.4
+tqdm==4.70.2
