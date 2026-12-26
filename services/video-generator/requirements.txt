@@ -1,5 +1,5 @@
 fastapi==0.168.5
-uvicorn==0.27.1
+uvicorn==0.58.0
 diffusers==0.43.0
 transformers==5.27.1
 accelerate==0.34.2
