@@ -44,7 +44,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 
 # 4. Download pretrained models
 RUN uv pip install "huggingface_hub>=0.24" && \
-    huggingface-cli download lj1995/GPT-SoVITS \
+    hf download lj1995/GPT-SoVITS \
         chinese-roberta-wwm-ext-large/config.json \
         chinese-roberta-wwm-ext-large/tokenizer.json \
         chinese-roberta-wwm-ext-large/pytorch_model.bin \
