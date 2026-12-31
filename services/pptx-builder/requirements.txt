@@ -1,4 +1,4 @@
-fastapi==0.170.1
+fastapi==0.170.8
 uvicorn==0.58.0
 python-pptx
 aioboto3==13.4.0
